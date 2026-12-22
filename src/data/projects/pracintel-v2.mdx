@@ -1,0 +1,80 @@
+---
+title: 'A Multi-Tenant B2B Platform: Database per Firm, Four Microservices'
+category: 'Multi-tenant B2B SaaS'
+description: 'PracIntel V2: a B2B application for firms, mostly in the US, that manages the relationships and transactions between a firm and its clients. Each firm gets its own database, resolved per request by a tenant interceptor across four microservices.'
+problem: 'Keep every firm’s data isolated in its own database while four microservices find the right one on every request, without calling the configuration service each time.'
+technologies: ['Java', 'Spring Boot', 'Microservices', 'MySQL', 'Redis', 'jOOQ', 'HikariCP']
+github: ''
+live: ''
+image: ''
+timeline: 'Designed and built end to end'
+role: 'Independent backend design and development'
+team: 'Solo'
+featured: true
+confidential: false
+challenges:
+  - 'Resolving the tenant on every request, before any service logic runs'
+  - 'Finding the right database without hitting the master service each time'
+  - 'Keeping tenant context from leaking between requests or reused threads'
+  - 'Managing connection pools across many tenant databases'
+learnings:
+  - 'Resolve the tenant once, at the edge of the request, and every service downstream gets simpler'
+  - 'A cache with a TTL turns a central configuration service from a bottleneck into a fallback'
+  - 'Tenant context must be cleared when the request ends, because pooled threads are reused'
+  - 'Database per tenant trades operational overhead (pools, migrations, provisioning) for strong isolation, and is worth it for B2B'
+isPublished: true
+---
+
+## Context
+
+PracIntel V2 is an independent project: a B2B application for firms, mostly in the US. It supports the relationships and transactions between a firm and its clients. Because every customer is a firm whose data must stay separate, the platform is multi-tenant, and each firm has its own database. The backend is split into four microservices: master, user, client, and LMS.
+
+## Problem
+
+With a database per firm, every request has to be tied to a tenant and sent to that tenant's database. Doing that by calling a central configuration service on every request would make that service a bottleneck, so the lookup has to be cheap.
+
+## Architecture
+
+The diagram is the whole design on one page. Select any component for what it does.
+
+<Architecture id="pracintel" />
+
+## How a request flows
+
+1. A firm's request reaches the **tenant interceptor** before any service logic runs.
+2. The interceptor checks that the tenant exists.
+3. It needs that tenant's database configuration, so it looks in the **Redis cache** first.
+4. On a cache miss it calls the **master service**, which reads the **master database** and returns the configuration. The result is cached with a **TTL**, so later requests skip this step.
+5. The interceptor sets the configuration on the current request thread (a ThreadLocal tenant context).
+6. The request continues to the **user, client, or LMS service**, which reads and writes the firm's own database.
+
+## Key decisions
+
+- **Database per tenant.** Each firm's data sits behind its own database boundary, which suits a B2B product where firms expect their data kept apart.
+- **A master service owns configuration.** Where each firm's database lives is held in one place, rather than copied into every service.
+- **A distributed cache in front of it.** Redis with a TTL keeps the master service off the hot path of every request.
+- **Resolve the tenant once, up front.** The interceptor sets the tenant context at the start of the request, so the services themselves do not deal with tenant lookup.
+
+## Stack
+
+Java and Spring Boot microservices, MySQL (one database per firm, plus a master database), Redis for the distributed cache, jOOQ for database access, and HikariCP for connection pooling. The design also includes SuperAdmin functionality and role-based access control.
+
+## Operational design
+
+- **Unknown tenant.** If the interceptor cannot find the tenant, the request is rejected before it reaches any service, so nothing runs against the wrong database.
+- **Cache expiry.** The configuration entry expires after its TTL. If a firm's database configuration changes, the entry is refreshed from the master service, or evicted so the next request reloads it.
+- **Provisioning.** Onboarding a firm means creating its database, registering its configuration in the master database, and applying the schema. Schema changes then roll out per tenant database.
+- **Connection pools.** HikariCP pools are kept per tenant, so one firm's load does not exhaust another's connections.
+
+## Results
+
+- Every firm's data sits in its own database, so one firm's data is never queried alongside another's.
+- The master service is off the hot path: after the first request, tenant lookups are served from Redis.
+- Tenant handling lives in one interceptor, so the four services do not repeat it.
+
+## Takeaways
+
+- **Isolation is a design decision, not a filter.** A database per tenant removes a whole class of "forgot the tenant clause" bugs that shared-schema designs have to guard against.
+- **Cache the lookup, not the data.** Caching only the small configuration record keeps the cache simple while removing the central dependency from every request.
+- **Clean up per-request state.** ThreadLocal context must be cleared when the request finishes, or it leaks into the next request on a reused thread.
+- **Plan the operations early.** Provisioning, migrations and pooling across many databases are where multi-tenancy gets hard, more than the request routing.

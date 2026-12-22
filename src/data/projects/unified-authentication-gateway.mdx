@@ -1,0 +1,86 @@
+---
+title: 'Designing a Multi-Tenant, Pluggable Authentication Gateway for Workforce Operations'
+category: 'Production backend module'
+description: 'The Unified Authentication Gateway (UAG): a standalone, configuration-driven authentication module inside a multi-market workforce platform, supporting different tenants, identifiers, and identity providers without per-tenant hardcoding.'
+problem: 'Different markets and business entities have different identity requirements. Without a common abstraction, every new tenant or provider means duplicated code and tightly coupled provider logic.'
+technologies: ['Java', 'Spring Boot', 'JWT', 'Redis', 'Okta', 'Grafana']
+github: ''
+live: ''
+image: ''
+timeline: 'About 2 months'
+role: 'Backend developer and module owner'
+team: 'Solo'
+featured: true
+confidential: true
+challenges:
+  - 'Supporting multiple tenants without duplicating authentication implementations'
+  - 'Accommodating phone, email, and custom identifiers'
+  - 'Integrating different identity providers and mechanisms'
+  - 'Keeping shared logic reusable while allowing tenant-specific configuration'
+  - 'Supporting a multi-market rollout with operational visibility'
+learnings:
+  - 'Put tenant differences in configuration early; it is far cheaper than untangling per-tenant code later'
+  - 'Treat every identity provider as its own contract behind one interface'
+  - 'Stateless tokens need a deliberate answer for logout and revocation'
+  - 'Operational visibility is part of the feature, not an afterthought'
+isPublished: true
+---
+
+## Context
+
+The Unified Authentication Gateway (UAG) is a standalone authentication module developed inside the Workforce Access Portal (WAP) codebase, a production workforce platform. It gives a workforce platform a common authentication layer across tenants, markets, workforce categories, user identifiers, and authentication providers.
+
+I designed, developed and owned the UAG module.
+
+## Problem
+
+Users in different markets may be identified by a phone number, an email address, or a custom identifier, and authenticated through different providers or mechanisms. A rigid, per-tenant implementation would mean duplicated logic and growing maintenance cost for every new tenant or integration.
+
+## What I owned
+
+- Developing the UAG backend module with Java and Spring Boot.
+- Reusable authentication functionality whose tenant-specific behaviour is controlled by configuration.
+- Support for phone number, email address, and custom identifiers.
+- Integrations with SMS, email, Okta, WMS, and physical card-swipe flows.
+- JWT-based stateless authentication, with a Redis-backed logout blacklist.
+- Grafana dashboards for authentication and onboarding visibility.
+- Rollout of the gateway across the markets of a six-market migration, from market-specific configuration to monitoring.
+
+Integrations are described as work the gateway supports. They do not all share one protocol or flow.
+
+## Architecture
+
+The whole design on one page. Select any component for what it does.
+
+<Architecture id="uag" />
+
+## Authentication flow
+
+<Diagram id="uag-sequence" />
+
+## Key decisions
+
+- **Configuration over code.** Tenant differences live in configuration, so adding a tenant does not mean writing a new hardcoded flow.
+- **One abstraction for identifiers.** Phone, email, and custom IDs go through shared logic rather than separate implementations.
+- **Stateless tokens plus a small blacklist.** JWT avoids server-side sessions; Redis covers the logout case.
+- **Observability from the start.** Grafana dashboards give visibility into authentication and onboarding.
+
+## Results
+
+- A common authentication capability supported multiple markets.
+- I took the gateway through its six-market migration.
+- The platform supported a move from paper-based toward digital workforce onboarding.
+
+## Lessons
+
+- **Design the abstraction before the second tenant arrives.** Identifiers, providers and tenant settings each got one seam, so the next market was configuration work, not a rewrite.
+- **Providers differ more than their names suggest.** SMS, email, Okta, WMS and card swipe do not share a protocol, so the gateway keeps the provider-specific part behind a common result.
+- **Stateless is not free.** JWT removes server-side sessions, but logout and revocation need their own mechanism.
+- **Roll out market by market.** A six-market migration showed which assumptions only break in a real market.
+
+## Takeaways
+
+- Owning a module end to end, from design to rollout and monitoring, taught me to think about operability at the start.
+- Keep shared logic generic and push variation into configuration; review that boundary whenever a new requirement arrives.
+- A small, well-chosen piece of shared state (here a Redis blacklist) can solve a problem that stateless design leaves open.
+- Dashboards turn a rollout from guesswork into something you can watch.
